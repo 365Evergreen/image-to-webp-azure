@@ -83,19 +83,39 @@ export default {
       return jsonResponse({ error: "Request body is empty." }, 400);
     }
 
-    try {
-      const decodedImage = await decodeImage(sourceBuffer, contentType);
-      const webpBuffer = await encodeImageToWebp(decodedImage, quality);
+        try {
+      let imageBuffer;
 
-      return new Response(webpBuffer, {
-        status: 200,
-        headers: {
-          ...corsHeaders(),
-          "content-type": "image/webp",
-          "cache-control": "no-store",
-          "x-webp-quality": String(quality),
-        },
-      });
+      // Check if body is JSON (Power Automate base64 format)
+      const contentTypeHeader = request.headers.get('Content-Type') || '';
+      if (contentTypeHeader.includes('application/json')) {
+        const jsonBody = await request.json();
+        const base64Data = jsonBody?.$content || jsonBody?.body?.$content || jsonBody;
+        imageBuffer = Uint8Array.from(atob(base64Data), c => c.charCodeAt(0));
+      } else {
+        // Try raw binary first
+        const rawBuffer = await request.arrayBuffer();
+        if (rawBuffer.byteLength === 0) {
+          return Response.json(
+            { error: 'No image data received in request body.' },
+            { status: 400 }
+          );
+        }
+        imageBuffer = new Uint8Array(rawBuffer);
+
+        // If it looks like a base64 string, decode it
+        const asText = new TextDecoder().decode(imageBuffer);
+        if (/^[A-Za-z0-9+/=\s]+$/.test(asText) && asText.length > 100) {
+          try {
+            imageBuffer = Uint8Array.from(atob(asText.trim()), c => c.charCodeAt(0));
+          } catch {
+            // Not base64, keep original buffer
+          }
+        }
+      }
+
+      const bytes = imageBuffer;
+
     } catch (error) {
       return jsonResponse(
         {
